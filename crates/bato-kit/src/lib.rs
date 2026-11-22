@@ -12,6 +12,7 @@
 //! | [`button`], [`badge`], [`card`], [`kbd`], [`segmented`], [`checkbox`], [`switch`], [`input`], [`spinner`], [`empty`] | Components |
 //! | [`focus`] | Keyboard focus: Tab order, `:focus-visible` rings, focus scopes (dialog trap), roving groups |
 //! | [`scroller`], [`autoscroll`] | Chromium scrolling (wheel, touchpad, touch, keys, scrollbars, nesting, scroll-into-view, edge fade, virtual lists) and BatoScroll |
+//! | [`wheel`] | Wheel input for widgets that zoom or step on the wheel themselves: notches by event size (hi-res wheels, touchpads), zoom factors, whole steps |
 //! | [`field`] | The label/hint/error scaffold and the shared control box (`Field.tsx`, `controlClasses`) |
 //! | [`modal`], [`blur`], [`toast`], [`rail_tip`], [`timer`] | The overlay stack (modals, drawers), toasts and timed things |
 //! | [`floating`], [`overlay`], [`menu`], [`hotkeys`] | Anchored overlays (`floating.ts`), menus, keyboard shortcuts |
@@ -65,6 +66,7 @@ pub mod switch;
 pub mod thumb;
 pub mod timer;
 pub mod toast;
+pub mod wheel;
 
 // Phase 2/3 component batches (pre-declared so batches never share a file).
 pub mod data;

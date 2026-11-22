@@ -44,17 +44,17 @@ fails if they disagree:
 
 ```toml
 [dependencies]
-bato-kit   = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.1" }
-bato-shell = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.1" }
-gallery    = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.1", optional = true }  # Examples + Scroll lab (`examples` feature)
+bato-kit   = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.2" }
+bato-shell = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.2" }
+gallery    = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.2", optional = true }  # Examples + Scroll lab (`examples` feature)
 
 [patch.crates-io]
-winit       = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.1" }
-cosmic-text = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.1" }
-cryoglyph   = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.1" }
-iced_wgpu   = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.1" }
-iced_winit  = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.1" }
-smithay-clipboard = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.1" }
+winit       = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.2" }
+cosmic-text = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.2" }
+cryoglyph   = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.2" }
+iced_wgpu   = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.2" }
+iced_winit  = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.2" }
+smithay-clipboard = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.2" }
 ```
 
 Working on the kit and an app together, without tagging: in the app, a git-ignored
@@ -66,6 +66,15 @@ bato-kit   = { path = "/path/to/bato-native/crates/bato-kit" }
 bato-shell = { path = "/path/to/bato-native/crates/bato-shell" }
 gallery    = { path = "/path/to/bato-native/examples/gallery" }
 ```
+
+## Wheel input
+
+A widget that acts on the wheel itself (zoom, value steps, a canvas) must scale by the size of each
+event, never act once per event: a hi-res wheel (Logitech HID++, e.g. the G502 X) sends 8 events per
+notch and a touchpad a stream of small `Pixels` deltas, so a fixed step per event zooms 8x per notch.
+`bato_kit::wheel` has the conversions: `notches(delta)`, `zoom_factor(delta, per_notch)`, `delta_y`
+(the browser's `deltaY`, for ports of React handlers) and `Steps`, which carries fractions for things
+that move in whole units. Scrolling needs none of it: a `scroller` handles the wheel already.
 
 ## Windows
 

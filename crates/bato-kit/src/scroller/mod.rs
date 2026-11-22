@@ -140,7 +140,7 @@ fn amount(i: ScrollInput) -> f32 {
 /// as the GPUI PoC).
 pub const CHROMIUM_TOUCHPAD_GAIN: f32 = 12.0;
 
-fn touchpad_gain() -> f32 {
+pub(crate) fn touchpad_gain() -> f32 {
     static GAIN: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
     *GAIN.get_or_init(|| {
         std::env::var("BATO_TOUCHPAD_GAIN")
