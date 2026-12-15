@@ -1118,14 +1118,20 @@ pub enum Pointer {
 /// The family CSS `monospace` resolves to (cosmic-text's monospace family,
 /// Noto Sans Mono on Linux, like fontconfig's for Chromium), by name:
 /// `Family::Monospace` itself makes cosmic-text open every monospace face
-/// on the system to rank fallbacks (+5 MB of mapped fonts).
+/// on the system to rank fallbacks (+5 MB of mapped fonts). Where that family
+/// isn't installed, the bundled JetBrains Mono: a missing family would fall
+/// back to a proportional face, and columns would no longer line up.
 pub fn mono_family(fs: &ct::FontSystem) -> &'static str {
     static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    NAME.get_or_init(|| {
-        fs.db()
-            .family_name(&ct::fontdb::Family::Monospace)
-            .to_string()
-    })
+    NAME.get_or_init(|| installed_mono(fs.db()).to_string())
+}
+
+pub(super) fn installed_mono(db: &ct::fontdb::Database) -> &str {
+    let name = db.family_name(&ct::fontdb::Family::Monospace);
+    let installed = db
+        .faces()
+        .any(|f| f.families.iter().any(|(family, _)| family == name));
+    if installed { name } else { crate::fonts::MONO }
 }
 
 pub fn default_attrs(fs: &ct::FontSystem) -> ct::Attrs<'static> {

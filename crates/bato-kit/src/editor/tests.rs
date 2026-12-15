@@ -269,6 +269,17 @@ fn dump_scopes() {
 }
 
 #[test]
+fn without_the_system_monospace_the_bundled_one_is_used() {
+    use iced::advanced::graphics::text::cosmic_text::fontdb;
+    let mut db = fontdb::Database::new();
+    db.set_monospace_family("Some Mono");
+    db.load_font_data(crate::fonts::INTER.to_vec());
+    assert_eq!(super::engine::installed_mono(&db), crate::fonts::MONO);
+    db.set_monospace_family("Inter");
+    assert_eq!(super::engine::installed_mono(&db), "Inter");
+}
+
+#[test]
 fn vim_modes_and_motions() {
     crate::fonts::setup();
     let mut d = Doc::new("  return `Hello, x`\nnext");

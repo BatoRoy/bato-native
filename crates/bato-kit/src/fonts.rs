@@ -330,6 +330,22 @@ mod tests {
         }
     }
 
+    /// Some installed font has `ch`: a bare machine (CI) may have none, and
+    /// then the missing glyph (0) stays with the first family.
+    fn drawn(ch: char) -> bool {
+        setup();
+        let mut guard = font_system().write().expect("font system");
+        let fs = guard.raw();
+        let mut buffer = Buffer::new(fs, Metrics::new(14.0, 20.0));
+        let attrs = Attrs::new().family(Family::Name(SANS));
+        buffer.set_text(fs, &ch.to_string(), &attrs, Shaping::Advanced, None);
+        buffer.shape_until_scroll(fs, false);
+        buffer
+            .layout_runs()
+            .flat_map(|run| run.glyphs)
+            .all(|g| g.glyph_id != 0)
+    }
+
     #[test]
     fn arrows_fall_back_to_system_inter_only_after_the_subsets() {
         setup();
@@ -345,7 +361,7 @@ mod tests {
         assert_eq!(got[0].1, SANS);
         if has_system {
             assert_eq!(got[1].1, SYSTEM_INTER);
-        } else {
+        } else if drawn('←') {
             assert_ne!(got[1].1, SANS);
         }
         // A weight request never resolves to the system faces.
