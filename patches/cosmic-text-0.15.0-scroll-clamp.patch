@@ -1,0 +1,21 @@
+bato patch: stop at the end of the text while its first line is scrolled
+
+`shape_until_scroll` moved the view back inside the buffer only once the
+first visible line wasn't line 0. A box shorter than its first paragraph
+scrolled on into blank space, and jumped back when that paragraph was passed:
+a wheel over it went round and round.
+
+diff --git a/src/buffer.rs b/src/buffer.rs
+--- a/src/buffer.rs
++++ b/src/buffer.rs
+@@ -473,7 +473,9 @@ impl Buffer {
+                 }
+             }
+ 
+-            if total_height < scroll_end && self.scroll.line > 0 {
++            if total_height < scroll_end
++                && (self.scroll.line > 0 || self.scroll.vertical > 0.0)
++            {
+                 // Need to scroll up to stay inside of buffer
+                 self.scroll.vertical -= scroll_end - total_height;
+             } else {

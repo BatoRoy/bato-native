@@ -473,7 +473,9 @@ impl Buffer {
                 }
             }
 
-            if total_height < scroll_end && self.scroll.line > 0 {
+            if total_height < scroll_end
+                && (self.scroll.line > 0 || self.scroll.vertical > 0.0)
+            {
                 // Need to scroll up to stay inside of buffer
                 self.scroll.vertical -= scroll_end - total_height;
             } else {

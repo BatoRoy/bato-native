@@ -210,4 +210,71 @@ mod tests {
         );
         assert_eq!(c.text(), "abcx", "paste cut to fit");
     }
+
+    /// A box shorter than its first paragraph scrolls to the end of the text
+    /// and stays there (patches/cosmic-text-0.15.0-scroll-clamp.patch). It used
+    /// to scroll on into blank space, then jump back, over and over.
+    #[test]
+    fn a_tall_first_paragraph_scrolls_to_its_end() {
+        use iced::advanced::text::editor::Action;
+        use iced::advanced::text::highlighter::PlainText;
+        use iced::advanced::text::{Editor as _, Highlighter as _, LineHeight, Wrapping};
+        type Editor = <iced::Renderer as iced::advanced::text::Renderer>::Editor;
+
+        const HEIGHT: f32 = 102.0;
+        let layout = |e: &mut Editor| {
+            e.update(
+                iced::Size::new(300.0, HEIGHT),
+                fonts::sans(),
+                14.0.into(),
+                LineHeight::Absolute(20.0.into()),
+                Wrapping::default(),
+                &mut PlainText::new(&()),
+            );
+        };
+        // How far down the view is, from the top of the text.
+        let offset = |e: &Editor| {
+            let b = e.buffer();
+            let above: usize = b.lines[..b.scroll().line]
+                .iter()
+                .map(|l| l.layout_opt().map_or(1, |l| l.len()))
+                .sum();
+            above as f32 * 20.0 + b.scroll().vertical
+        };
+        let para = "word ".repeat(160);
+        for text in [para.clone(), format!("{para}\nshort\n{para}")] {
+            let mut all = Editor::with_text(&text);
+            all.update(
+                iced::Size::new(300.0, f32::INFINITY),
+                fonts::sans(),
+                14.0.into(),
+                LineHeight::Absolute(20.0.into()),
+                Wrapping::default(),
+                &mut PlainText::new(&()),
+            );
+            let end = all.min_bounds().height - HEIGHT;
+            assert!(end > 100.0);
+            for lines in 1..=7 {
+                let mut e = Editor::with_text(&text);
+                layout(&mut e);
+                let mut at = 0.0;
+                for _ in 0..80 {
+                    e.perform(Action::Scroll { lines });
+                    layout(&mut e);
+                    let want = (at + lines as f32 * 20.0).min(end);
+                    at = offset(&e);
+                    assert!((at - want).abs() < 0.01, "{lines} lines: {at}, not {want}");
+                }
+                e.perform(Action::Scroll { lines: -1000 });
+                layout(&mut e);
+                assert_eq!(offset(&e), 0.0);
+            }
+        }
+        // Text that fits doesn't move.
+        let mut e = Editor::with_text("two\nlines");
+        layout(&mut e);
+        e.perform(Action::Scroll { lines: 1 });
+        layout(&mut e);
+        assert_eq!(offset(&e), 0.0);
+    }
 }

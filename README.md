@@ -21,7 +21,7 @@ fix to text, scrolling, theme or a widget is made once and reaches an app when i
 | Crate | Why |
 |---|---|
 | `winit` (iced's fork) | Wayland `axis_value120` hi-res wheel deltas, Wayland file drops, keypad keys that honour NumLock (`key_without_modifiers`, X11 and Wayland), clipboard reads through the file-drop `wl_data_device`, OS drags of files to other apps (`bato_drag`, `bato_kit::dnd::os_drag`; Wayland: a `wl_data_source` offering `text/uri-list` on that same data device; X11: an XDND source with an XI2 pointer grab), no panic when a pointer goes away (hot-unplug: events for a released `wl_pointer` are dropped) |
-| `cosmic-text` 0.15.0 | FreeType light hinting, so text matches Chromium |
+| `cosmic-text` 0.15.0 | FreeType light hinting, so text matches Chromium; fallback fonts per family; a text box shorter than its first paragraph stops scrolling at the end of the text |
 | `cryoglyph` 0.1.0 | Skia's gamma preblend in the glyph shader |
 | `iced_wgpu` 0.14.0 | `COPY_SRC` surface usage, for the dialog backdrop blur |
 | `smithay-clipboard` 0.7.3 | iced's clipboard thread survives a pointer going away (the same `unwrap` as winit's), so copy/paste keeps working |
@@ -44,17 +44,17 @@ fails if they disagree:
 
 ```toml
 [dependencies]
-bato-kit   = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.2" }
-bato-shell = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.2" }
-gallery    = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.2", optional = true }  # Examples + Scroll lab (`examples` feature)
+bato-kit   = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.3" }
+bato-shell = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.3" }
+gallery    = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.3", optional = true }  # Examples + Scroll lab (`examples` feature)
 
 [patch.crates-io]
-winit       = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.2" }
-cosmic-text = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.2" }
-cryoglyph   = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.2" }
-iced_wgpu   = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.2" }
-iced_winit  = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.2" }
-smithay-clipboard = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.2" }
+winit       = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.3" }
+cosmic-text = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.3" }
+cryoglyph   = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.3" }
+iced_wgpu   = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.3" }
+iced_winit  = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.3" }
+smithay-clipboard = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.3" }
 ```
 
 Working on the kit and an app together, without tagging: in the app, a git-ignored
