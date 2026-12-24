@@ -72,18 +72,22 @@ impl Value {
             Value::Num(n) => super::charts::js_string(*n),
         }
     }
+    /// The number it stands for, NaN for a text that is none.
+    fn number(&self) -> f64 {
+        match self {
+            Value::Num(n) => *n,
+            Value::Text(s) => s.trim().parse().unwrap_or(f64::NAN),
+        }
+    }
     /// `a < b` / `a > b` as JavaScript compares them (strings by UTF-16
     /// code units, numbers numerically, mixed as numbers).
     pub fn js_cmp(&self, o: &Value) -> Ordering {
         match (self, o) {
             (Value::Text(a), Value::Text(b)) => a.encode_utf16().cmp(b.encode_utf16()),
-            _ => {
-                let n = |v: &Value| match v {
-                    Value::Num(n) => *n,
-                    Value::Text(s) => s.trim().parse().unwrap_or(f64::NAN),
-                };
-                n(self).partial_cmp(&n(o)).unwrap_or(Ordering::Equal)
-            }
+            _ => self
+                .number()
+                .partial_cmp(&o.number())
+                .unwrap_or(Ordering::Equal),
         }
     }
 }
@@ -186,10 +190,25 @@ pub fn filter_rows(values: &[Vec<Option<Value>>], query: &str) -> Vec<usize> {
 
 /// Stable-sort `idx` by `key(i)` in `dir`.
 pub fn sort_rows(idx: &mut [usize], key: impl Fn(usize) -> Value, dir: SortDir) {
-    idx.sort_by(|&a, &b| {
-        let o = key(a).js_cmp(&key(b));
+    let mut keyed: Vec<(Value, usize)> = idx.iter().map(|&i| (key(i), i)).collect();
+    // `js_cmp` calls a number and a text that is none equal, which is no
+    // order for a column with gaps ("—"), and `sort_by` panics on those. In
+    // such a column the gaps go together, after the numbers.
+    let texts = keyed.iter().all(|(v, _)| matches!(v, Value::Text(_)));
+    let gap = |v: &Value| v.number().is_nan();
+    keyed.sort_by(|(a, _), (b, _)| {
+        let o = if texts {
+            a.js_cmp(b)
+        } else {
+            gap(a)
+                .cmp(&gap(b))
+                .then_with(|| a.number().total_cmp(&b.number()))
+        };
         if dir == SortDir::Asc { o } else { o.reverse() }
     });
+    for (slot, (_, i)) in idx.iter_mut().zip(keyed) {
+        *slot = i;
+    }
 }
 
 /// `(page count, clamped page, row range)` for `n` rows.
@@ -1395,6 +1414,37 @@ mod tests {
         let mut idx = vec![0, 1];
         sort_rows(&mut idx, |i| nums[i].clone(), SortDir::Asc);
         assert_eq!(idx, [1, 0]);
+    }
+
+    /// A number column with gaps ("—", "", NaN): the order must be one that
+    /// `sort_by` accepts, which panics on a contradictory one.
+    #[test]
+    fn a_column_of_numbers_with_gaps_sorts() {
+        let vals: Vec<Value> = (0..400)
+            .map(|i| match (i * 7919) % 11 {
+                0 => Value::from("—"),
+                1 => Value::Num(f64::NAN),
+                2 => Value::from(""),
+                3 => Value::from(format!("{}", (i * 31) % 97)),
+                _ => Value::Num(f64::from((i * 31) % 97)),
+            })
+            .collect();
+        for dir in [SortDir::Asc, SortDir::Desc] {
+            let mut idx: Vec<usize> = (0..vals.len()).collect();
+            sort_rows(&mut idx, |i| vals[i].clone(), dir);
+            let nums: Vec<f64> = idx
+                .iter()
+                .filter_map(|&i| match &vals[i] {
+                    Value::Num(n) => (!n.is_nan()).then_some(*n),
+                    Value::Text(s) => s.parse().ok(),
+                })
+                .collect();
+            let ordered = nums.windows(2).all(|w| match dir {
+                SortDir::Asc => w[0] <= w[1],
+                SortDir::Desc => w[0] >= w[1],
+            });
+            assert!(ordered, "{dir:?}: {nums:?}");
+        }
     }
 
     #[test]
