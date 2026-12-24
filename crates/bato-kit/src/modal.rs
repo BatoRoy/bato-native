@@ -407,42 +407,57 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer> for M
                 }
             }
         }
-        if shell.is_event_captured() {
-            return;
-        }
         let over_panel = cursor.is_over(panel_layout.bounds());
+        // Where the last press began, also when the panel took it: a press on
+        // the scrim let go on a button is over, and must not close the dialog
+        // when text is selected past its edge later.
+        let captured = shell.is_event_captured();
+        let mut closes = false;
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(_)) => {
-                st.down_on_backdrop = !over_panel;
-                shell.capture_event();
+                st.down_on_backdrop = !over_panel && !captured;
+            }
+            Event::Touch(iced::touch::Event::FingerPressed { position, .. }) => {
+                st.down_on_backdrop = !panel_layout.bounds().contains(*position) && !captured;
             }
             Event::Mouse(mouse::Event::ButtonReleased(_)) => {
-                if st.down_on_backdrop && !over_panel {
+                closes = std::mem::take(&mut st.down_on_backdrop) && !over_panel;
+            }
+            Event::Touch(iced::touch::Event::FingerLifted { position, .. }) => {
+                closes = std::mem::take(&mut st.down_on_backdrop)
+                    && !panel_layout.bounds().contains(*position);
+            }
+            _ => {}
+        }
+        if captured {
+            return;
+        }
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(_) | mouse::Event::ButtonReleased(_)) => {
+                if closes {
                     shell.publish(self.on_close.clone());
                 }
-                st.down_on_backdrop = false;
                 shell.capture_event();
             }
             Event::Mouse(mouse::Event::WheelScrolled { .. }) => shell.capture_event(),
             // Touch: same rule as the mouse (down and up both on the scrim),
             // and never let a finger reach the page underneath.
-            Event::Touch(iced::touch::Event::FingerPressed { position, .. }) => {
-                st.down_on_backdrop = !panel_layout.bounds().contains(*position);
-                shell.capture_event();
-            }
-            Event::Touch(iced::touch::Event::FingerLifted { position, .. }) => {
-                if st.down_on_backdrop && !panel_layout.bounds().contains(*position) {
+            Event::Touch(_) => {
+                if closes {
                     shell.publish(self.on_close.clone());
                 }
-                st.down_on_backdrop = false;
                 shell.capture_event();
             }
-            Event::Touch(_) => shell.capture_event(),
+            // Held a moment too long it closes this level only, not the one
+            // under it with what was typed there.
             Event::Keyboard(keyboard::Event::KeyPressed {
                 key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                repeat,
                 ..
             }) => {
-                shell.publish(self.on_close.clone());
+                if !repeat {
+                    shell.publish(self.on_close.clone());
+                }
                 shell.capture_event();
             }
             Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) if scrolls_page(key) => {
@@ -778,6 +793,53 @@ mod tests {
 
     fn lvl(kind: Kind) -> Modal<'static, ()> {
         level(kind, iced::widget::Space::new(), ())
+    }
+
+    fn dialog<'a>(text: &str) -> crate::El<'a, &'static str> {
+        use crate::testkit::cx;
+        let field = crate::input::input(&cx(), "Name", text, |_| "typed");
+        let form = iced::widget::column![
+            field,
+            crate::button::button(&cx())
+                .label("Pick")
+                .on_press("picked"),
+        ];
+        level(Kind::Center, form, "closed").animate(false).into()
+    }
+
+    /// Esc held a moment too long closes what is on top, not the dialogs
+    /// under it as well.
+    #[test]
+    fn a_held_escape_closes_one_level() {
+        use iced::keyboard::{Modifiers, key::Named};
+        let mut b = crate::testkit::Bench::new(dialog("half a text"));
+        assert_eq!(b.held(Named::Escape), Vec::<&str>::new());
+        assert!(b.captured);
+        assert_eq!(b.key(Named::Escape, Modifiers::empty()), vec!["closed"]);
+    }
+
+    /// A press that began on the scrim and ended on a button is over: text
+    /// selected later with the mouse let go outside closes nothing.
+    #[test]
+    fn an_old_press_on_the_scrim_closes_nothing_later() {
+        let mut b = crate::testkit::Bench::new(dialog("half a text"));
+        // The panel is in the middle: the field, then the button under it.
+        let scrim = Point::new(20.0, 300.0);
+        let field = Point::new(450.0, 285.0);
+        let button = (300..340)
+            .map(|y| Point::new(240.0, y as f32))
+            .find(|p| b.click(*p) == vec!["picked"])
+            .expect("the button");
+        b.press(button);
+        b.release(scrim);
+        b.press(scrim);
+        b.press(button);
+        b.release(button);
+        b.press(field);
+        b.moved(scrim);
+        assert_eq!(b.release(scrim), Vec::<&str>::new());
+        // A real click on the scrim still closes.
+        assert_eq!(b.click(scrim), vec!["closed"]);
     }
 
     #[test]
