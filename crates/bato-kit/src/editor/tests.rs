@@ -144,6 +144,53 @@ fn tab_indents_lines_and_comments_toggle() {
     assert_eq!(d.text(), "b");
 }
 
+/// Deleting or cutting a line leaves the cursor in the next one: between
+/// two characters, never inside one (the next key press crashed).
+#[test]
+fn the_cursor_stays_between_characters_when_a_line_goes() {
+    for (next, column) in [("aé", 2), ("日本", 2), ("👍🏽 ok", 6)] {
+        for cut in [false, true] {
+            let mut d = doc(&format!("abcdefgh\n{next}"), Language::Text);
+            for _ in 0..column {
+                run(&mut d, &[Cmd::Move(Move::CharRight, false)]);
+            }
+            if cut {
+                let mut fs = font_system().write().unwrap();
+                assert_eq!(d.copy(fs.raw(), true).as_deref(), Some("abcdefgh\n"));
+            } else {
+                run(&mut d, &[Cmd::DeleteLine]);
+            }
+            assert_eq!(d.text(), next);
+            assert!(next.is_char_boundary(d.cursor().index), "{next}");
+            run(&mut d, &typed("x"));
+            assert_eq!(d.text().chars().filter(|c| *c == 'x').count(), 1);
+            assert_eq!(d.text().replace('x', ""), next);
+        }
+    }
+}
+
+/// Commenting with a closing part (`/* … */`): the cursor keeps its place in
+/// the text, both ways.
+#[test]
+fn the_cursor_keeps_its_place_when_a_comment_toggles() {
+    let text = "aéaaé: 1";
+    for at in 0..=text.chars().count() {
+        let mut d = doc(text, Language::Css);
+        for _ in 0..at {
+            run(&mut d, &[Cmd::Move(Move::CharRight, false)]);
+        }
+        let before = d.cursor().index;
+        run(&mut d, &[Cmd::ToggleComment]);
+        assert_eq!(d.text(), format!("/* {text} */"));
+        assert_eq!(d.cursor().index, before + 3, "{at}: on");
+        run(&mut d, &typed("x"));
+        run(&mut d, &[Cmd::Backspace, Cmd::ToggleComment]);
+        assert_eq!(d.text(), text);
+        assert_eq!(d.cursor().index, before, "{at}: off");
+        run(&mut d, &typed("x"));
+    }
+}
+
 #[test]
 fn linewise_copy_pastes_above() {
     let mut d = doc("one\ntwo", Language::Text);
