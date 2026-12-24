@@ -542,3 +542,20 @@ fn scope_initial_focus_selects_the_stem() {
         "{typed:?}"
     );
 }
+
+/// Enter still held from opening something presses nothing in it.
+#[test]
+fn a_held_enter_does_not_activate() {
+    let cx = cx();
+    let mut el = page(&cx, "");
+    let mut h = Harness::new(&el);
+    h.key(&mut el, Named::Tab, false);
+    assert_eq!(h.focused(&mut el), id("a"));
+    let mut held = key_ev(Named::Enter, false, true);
+    if let Event::Keyboard(keyboard::Event::KeyPressed { repeat, .. }) = &mut held {
+        *repeat = true;
+    }
+    let none = mouse::Cursor::Unavailable;
+    assert_eq!(h.send(&mut el, held, none), vec![]);
+    assert_eq!(h.key(&mut el, Named::Enter, false), vec![Msg::A]);
+}

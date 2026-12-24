@@ -860,6 +860,7 @@ impl<'a, M: Clone + 'a> Widget<M, iced::Theme, iced::Renderer> for MenuList<'a, 
             }
             Event::Keyboard(keyboard::Event::KeyPressed {
                 key: keyboard::Key::Named(named),
+                repeat,
                 ..
             }) => {
                 use keyboard::key::Named;
@@ -885,6 +886,11 @@ impl<'a, M: Clone + 'a> Widget<M, iced::Theme, iced::Renderer> for MenuList<'a, 
                     Named::ArrowUp => Some(next_enabled_index(&self.entries, from, -1)),
                     Named::Home => Some(edge_enabled_index(&self.entries, 1)),
                     Named::End => Some(edge_enabled_index(&self.entries, -1)),
+                    // Still down from opening the menu: picks nothing.
+                    Named::Enter if *repeat => {
+                        shell.capture_event();
+                        None
+                    }
                     Named::Enter | Named::ArrowRight => {
                         if let Some(i) = st.active
                             && self.sub_of(i).is_some()
@@ -1159,6 +1165,19 @@ impl<'a, M: Clone + 'a> From<MenuList<'a, M>> for El<'a, M> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A menu opened with Enter must not pick its item while the key is
+    /// still down.
+    #[test]
+    fn a_held_enter_picks_nothing() {
+        use crate::testkit::{Bench, cx};
+        use keyboard::{Modifiers, key::Named};
+        let mut m = Bench::new(menu_list(&cx(), items()));
+        m.key(Named::ArrowDown, Modifiers::empty());
+        assert_eq!(m.held(Named::Enter), Vec::<u8>::new());
+        assert!(m.captured);
+        assert_eq!(m.key(Named::Enter, Modifiers::empty()), vec![0]);
+    }
 
     fn items() -> Vec<MenuEntry<u8>> {
         // The Showcase context menu: Copy, Cut, Paste (disabled), —, Delete.

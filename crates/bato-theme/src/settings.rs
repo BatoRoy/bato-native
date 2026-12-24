@@ -84,16 +84,25 @@ impl Settings {
         config_dir(slug).join("settings.json")
     }
 
-    /// Never fails: a missing or corrupt file yields defaults (like main.js).
+    /// Never fails: a missing or corrupt file yields defaults (like main.js),
+    /// a value this version cannot read only its own default.
     pub fn load(slug: &str) -> Self {
         Self::load_from(&Self::path(slug))
     }
 
     pub fn load_from(path: &Path) -> Self {
-        fs::read_to_string(path)
+        let all: Map<String, Value> = fs::read_to_string(path)
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        let read = |m: Map<String, Value>| serde_json::from_value::<Self>(Value::Object(m));
+        read(all.clone()).unwrap_or_else(|_| {
+            let good = all.into_iter().filter(|(k, v)| {
+                let one = Map::from_iter([(k.clone(), v.clone())]);
+                read(one).is_ok()
+            });
+            read(good.collect()).unwrap_or_default()
+        })
     }
 
     pub fn save(&self, slug: &str) -> io::Result<()> {
@@ -101,9 +110,17 @@ impl Settings {
     }
 
     /// Atomic write (temp file + rename) so a crash never leaves half a file.
+    /// A file there that is no settings file at all (damaged, or a slip while
+    /// editing it by hand) is kept as `settings.json.broken`.
     pub fn save_to(&self, path: &Path) -> io::Result<()> {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
+        }
+        if let Ok(old) = fs::read(path)
+            && !old.trim_ascii().is_empty()
+            && serde_json::from_slice::<Map<String, Value>>(&old).is_err()
+        {
+            fs::rename(path, path.with_extension("json.broken"))?;
         }
         let tmp = path.with_extension("json.tmp");
         fs::write(&tmp, serde_json::to_string_pretty(self)?)?;
@@ -165,6 +182,53 @@ mod tests {
         assert_eq!(raw["electronOnly"]["x"], 1);
         assert_eq!(raw["scale"], 110);
         assert_eq!(raw["backendUrl"], "http://10.0.0.5:42100");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("bato-theme-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// One value this version cannot read (a theme of a newer one, a scale
+    /// written as a fraction) must not cost the rest at the next save.
+    #[test]
+    fn one_unreadable_value_keeps_the_others() {
+        let dir = scratch("odd-value");
+        let path = dir.join("settings.json");
+        fs::write(
+            &path,
+            r#"{"backendUrl":"http://10.0.0.5:42100","theme":"sepia","scale":110.5,"wide":true,"bookmarks":["/a"]}"#,
+        )
+        .unwrap();
+        let s = Settings::load_from(&path);
+        assert_eq!(s.backend_url.as_deref(), Some("http://10.0.0.5:42100"));
+        assert!(s.wide);
+        assert_eq!((s.theme, s.scale), (ThemeId::Dark, 100));
+        s.save_to(&path).unwrap();
+        let raw: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(raw["bookmarks"][0], "/a");
+        assert_eq!(raw["backendUrl"], "http://10.0.0.5:42100");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A file that is no JSON at all is put aside before the first save.
+    #[test]
+    fn a_broken_file_is_kept_aside() {
+        let dir = scratch("broken");
+        let path = dir.join("settings.json");
+        let broken = r#"{"backendUrl":"http://10.0.0.5:42100","bookmarks":["/a""#;
+        fs::write(&path, broken).unwrap();
+        let mut s = Settings::load_from(&path);
+        assert_eq!(s, Settings::default());
+        s.save_to(&path).unwrap();
+        s.wide = true;
+        s.save_to(&path).unwrap();
+        assert!(Settings::load_from(&path).wide);
+        let aside = dir.join("settings.json.broken");
+        assert_eq!(fs::read_to_string(aside).unwrap(), broken);
         fs::remove_dir_all(dir).unwrap();
     }
 

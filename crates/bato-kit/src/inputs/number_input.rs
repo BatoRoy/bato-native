@@ -58,9 +58,17 @@ pub fn step(value: f64, dir: f64, step: f64, min: Option<f64>, max: Option<f64>)
 }
 
 /// What a number field shows for an edit: the characters a native number
-/// input accepts.
+/// input accepts. A decimal comma ("1,5") becomes the point; the commas of
+/// "1,000" and "1,234.5" go, as they always did.
 fn number_chars(s: &str) -> String {
+    let decimal = !s.contains('.')
+        && s.split_once(',').is_some_and(|(int, frac)| {
+            let int = int.trim_start_matches(|c: char| !c.is_ascii_digit());
+            let digits = frac.chars().take_while(char::is_ascii_digit).count();
+            !frac.contains(',') && (digits != 3 || matches!(int, "" | "0"))
+        });
     s.chars()
+        .map(|c| if decimal && c == ',' { '.' } else { c })
         .filter(|c| c.is_ascii_digit() || matches!(c, '.' | '-' | '+' | 'e' | 'E'))
         .collect()
 }
@@ -171,6 +179,8 @@ impl<'a, M: Clone + 'a> From<NumberInput<'a, M>> for El<'a, M> {
             cx: cx.clone(),
             shown: js_number(v),
             value: v,
+            min,
+            max,
             size: m.text,
             line: m.line,
             padding: Padding::from([m.pad_y, m.pad_x]),
@@ -222,11 +232,14 @@ struct DraftInput<'a, M> {
     /// `String(value)`.
     shown: String,
     value: f64,
+    min: Option<f64>,
+    max: Option<f64>,
     size: f32,
     line: f32,
     padding: Padding,
     on_input: Option<Rc<dyn Fn(String) -> M + 'a>>,
     id: Option<widget::Id>,
+    /// Typed into this view, before the app answered.
     typed: Rc<RefCell<Option<String>>>,
 }
 
@@ -244,10 +257,22 @@ fn reads_as(draft: &str, value: f64) -> bool {
     }
 }
 
+/// Whether `draft` is on the way to a number: "1" while typing "15" where
+/// the least is 10 (the value is 10 until then).
+fn stands(draft: &str, value: f64, min: Option<f64>, max: Option<f64>) -> bool {
+    match parse_float(draft) {
+        Some(d) => clamp(d, min, max) == value,
+        None => value.is_nan(),
+    }
+}
+
 impl<'a, M: Clone + 'a> DraftInput<'a, M> {
     fn text(&self, st: &DraftState) -> String {
+        if let Some(t) = &*self.typed.borrow() {
+            return t.clone();
+        }
         match &st.draft {
-            Some(d) if reads_as(d, self.value) => d.clone(),
+            Some(d) if stands(d, self.value, self.min, self.max) => d.clone(),
             _ => self.shown.clone(),
         }
     }
@@ -321,6 +346,10 @@ impl<'a, M: Clone + 'a> Widget<M, iced::Theme, iced::Renderer> for DraftInput<'a
         let child = layout.children().next().unwrap();
         let text = self.text(tree.state.downcast_ref::<DraftState>());
         let mut el = self.input(&text);
+        if self.typed.borrow().is_none() {
+            let st = tree.state.downcast_mut::<DraftState>();
+            st.draft.take_if(|d| *d != text);
+        }
         {
             let st = tree.state.downcast_mut::<DraftState>();
             if st.last.as_ref() != Some(&text) {
@@ -347,8 +376,20 @@ impl<'a, M: Clone + 'a> Widget<M, iced::Theme, iced::Renderer> for DraftInput<'a
             shell,
             viewport,
         );
-        if let Some(t) = self.typed.borrow_mut().take() {
-            tree.state.downcast_mut::<DraftState>().draft = Some(t);
+        let typed = self.typed.borrow().clone();
+        let st = tree.state.downcast_mut::<DraftState>();
+        if typed.is_some() {
+            st.draft = typed;
+        } else if st.draft.as_ref().is_some_and(|d| !reads_as(d, self.value)) {
+            // Left at "1" where the least is 10: show the 10 it counts as.
+            let mut all = crate::focus::Collect::default();
+            el.as_widget_mut()
+                .operate(&mut tree.children[0], child, renderer, &mut all);
+            if !all.entries.iter().any(|e| e.focused) {
+                tree.state.downcast_mut::<DraftState>().draft = None;
+                shell.invalidate_layout();
+                shell.request_redraw();
+            }
         }
     }
     fn mouse_interaction(
@@ -423,6 +464,80 @@ mod tests {
         assert_eq!(step(10.0, 1.0, 1.0, Some(0.0), Some(10.0)), 10.0);
         assert_eq!(step(f64::NAN, 1.0, 1.0, None, None), 1.0);
         assert_eq!(step(0.1, 1.0, 0.2, None, None), 0.3);
+    }
+
+    /// Typing "15" where the least is 10: the "1" on the way there must not
+    /// turn into "10".
+    #[test]
+    fn typing_passes_through_numbers_below_the_minimum() {
+        use crate::testkit::{Bench, cx};
+        use iced::keyboard::Modifiers;
+        let cx = cx();
+        let view =
+            |v: f64| crate::focus::focus_root(number_input(&cx, v, |n| n).min(10.0).max(200.0));
+        let mut value = 20.0;
+        let mut b = Bench::new(view(value));
+        b.tab_to(0);
+        b.strike(Key::Character("a".into()), Modifiers::CTRL);
+        let mut typed = |b: &mut Bench<'_, f64>, ch: char| {
+            for v in b.type_char(ch) {
+                value = v;
+            }
+            b.view(view(value));
+            value
+        };
+        assert_eq!(typed(&mut b, '1'), 10.0, "never below the minimum");
+        assert_eq!(typed(&mut b, '5'), 15.0);
+        assert_eq!(typed(&mut b, '0'), 150.0);
+        assert_eq!(typed(&mut b, '0'), 200.0, "never over the maximum");
+    }
+
+    /// Two keys before the app answered the first (a slow frame).
+    #[test]
+    fn fast_typing_loses_no_digit() {
+        use crate::testkit::{Bench, cx};
+        use iced::keyboard::Modifiers;
+        let mut b = Bench::new(crate::focus::focus_root(number_input(&cx(), 7.0, |n| n)));
+        b.tab_to(0);
+        b.strike(Key::Character("a".into()), Modifiers::CTRL);
+        assert_eq!(b.type_char('4'), vec![4.0]);
+        assert_eq!(b.type_char('2'), vec![42.0]);
+    }
+
+    /// The draft goes when the focus does: the field shows the real value.
+    #[test]
+    fn leaving_the_field_shows_the_value() {
+        use crate::testkit::{Bench, cx};
+        use iced::keyboard::Modifiers;
+        let cx = cx();
+        let view = |v: f64| {
+            crate::focus::focus_root(iced::widget::column![
+                number_input(&cx, v, |n| n).min(10.0),
+                crate::button::button(&cx).label("Next").on_press(0.0),
+            ])
+        };
+        let mut b = Bench::new(view(20.0));
+        b.tab_to(0);
+        b.strike(Key::Character("a".into()), Modifiers::CTRL);
+        assert_eq!(b.type_char('1'), vec![10.0]);
+        b.view(view(10.0));
+        // Away and back: it goes on from "10".
+        b.key(Named::Tab, Modifiers::empty());
+        b.key(Named::Tab, Modifiers::SHIFT);
+        b.key(Named::End, Modifiers::empty());
+        assert_eq!(b.type_char('5'), vec![105.0]);
+    }
+
+    #[test]
+    fn a_decimal_comma_is_a_point() {
+        assert_eq!(number_chars("1,5"), "1.5");
+        assert_eq!(number_chars("1,"), "1.");
+        assert_eq!(number_chars("-0,25"), "-0.25");
+        assert_eq!(number_chars("1.5,"), "1.5", "one point only");
+        // Thousands stay thousands.
+        assert_eq!(number_chars("1,000"), "1000");
+        assert_eq!(number_chars("1,234,567"), "1234567");
+        assert_eq!(number_chars("1,234.5"), "1234.5");
     }
 
     #[test]

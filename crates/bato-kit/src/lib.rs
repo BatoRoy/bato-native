@@ -63,6 +63,8 @@ pub mod spinner;
 pub mod style;
 pub mod surface;
 pub mod switch;
+#[cfg(test)]
+pub(crate) mod testkit;
 pub mod thumb;
 pub mod timer;
 pub mod toast;

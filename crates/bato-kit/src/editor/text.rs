@@ -57,6 +57,42 @@ pub fn group_end(line: &str, at: usize, forward: bool) -> Option<usize> {
     moved.then_some(pos)
 }
 
+/// `at` if it is between two characters of `line`, else the start of the one
+/// it is in: a column carried over from another line.
+pub fn floor_boundary(line: &str, at: usize) -> usize {
+    use unicode_segmentation::UnicodeSegmentation;
+    if at >= line.len() {
+        return line.len();
+    }
+    line.grapheme_indices(true)
+        .map(|(i, _)| i)
+        .take_while(|i| *i <= at)
+        .last()
+        .unwrap_or(0)
+}
+
+/// Where position `at` of a line is after [`toggle_comment`] made `new` out
+/// of `old`: it moves with the opening part only.
+pub fn comment_shift(old: &str, new: &str, open: &str, at: usize) -> usize {
+    let to = if new.len() > old.len() {
+        match new.find(open) {
+            Some(i) if at >= i => at + open.len() + 1,
+            _ => at,
+        }
+    } else {
+        let ind = indent_len(old);
+        let gone = old
+            .get(ind + open.len()..)
+            .map_or(0, |rest| open.len() + usize::from(rest.starts_with(' ')));
+        if at > ind {
+            at.saturating_sub(gone).max(ind)
+        } else {
+            at
+        }
+    };
+    floor_boundary(new, to)
+}
+
 /// The previous / next character boundary (`None` at the edge).
 pub fn char_step(line: &str, at: usize, forward: bool) -> Option<usize> {
     if forward {
@@ -242,7 +278,9 @@ pub fn toggle_comment(lines: &[&str], open: &str, close: &str) -> Vec<String> {
     let blank = |l: &str| l.trim().is_empty();
     let commented = |l: &str| {
         let t = l.trim_start();
-        t.starts_with(open) && (close.is_empty() || t.trim_end().ends_with(close))
+        let e = t.trim_end();
+        t.starts_with(open)
+            && (close.is_empty() || (e.ends_with(close) && e.len() >= open.len() + close.len()))
     };
     let all =
         lines.iter().filter(|l| !blank(l)).all(|l| commented(l)) && lines.iter().any(|l| !blank(l));
@@ -353,6 +391,8 @@ mod tests {
         let css = toggle_comment(&["a {}"], "/*", "*/");
         assert_eq!(css, ["/* a {} */"]);
         assert_eq!(toggle_comment(&["/* a {} */"], "/*", "*/"), ["a {}"]);
+        // Too short to be both ends of a comment.
+        assert_eq!(toggle_comment(&["/*/"], "/*", "*/"), ["/* /*/ */"]);
     }
 
     #[test]

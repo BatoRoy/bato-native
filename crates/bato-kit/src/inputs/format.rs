@@ -42,16 +42,28 @@ pub fn apply_mask(raw: &str, mask: &str) -> String {
 }
 
 /// `maxLength` on an edit from `old` to `new` (characters): typing into a
-/// full field is refused, a paste is cut to fit.
+/// full field is refused, a paste is cut to fit (the paste, never the text
+/// around it).
 pub fn limit_len(old: &str, new: &str, max: usize) -> String {
-    let n = new.chars().count();
-    if n <= max || n <= old.chars().count() {
+    let (o, n): (Vec<char>, Vec<char>) = (old.chars().collect(), new.chars().collect());
+    if n.len() <= max || n.len() <= o.len() {
         return new.to_string();
     }
-    if old.chars().count() >= max {
+    if o.len() >= max {
         return old.to_string();
     }
-    new.chars().take(max).collect()
+    let head = o.iter().zip(&n).take_while(|(a, b)| a == b).count();
+    let tail = o[head..]
+        .iter()
+        .rev()
+        .zip(n[head..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let kept = max - head - tail;
+    n[..head + kept]
+        .iter()
+        .chain(&n[n.len() - tail..])
+        .collect()
 }
 
 /// `String(n)` for the numbers the inputs show (no exponent forms).
@@ -222,6 +234,14 @@ mod tests {
         );
         assert_eq!(limit_len("ab", "abxyz", 4), "abxy", "a paste is cut");
         assert_eq!(limit_len("abcdef", "abcde", 4), "abcde", "deleting is fine");
+        assert_eq!(
+            limit_len("start end", "start one two end", 13),
+            "start one end",
+            "the paste is cut, not the text after it"
+        );
+        assert_eq!(limit_len("aé", "aéxyz", 4), "aéxy");
+        assert_eq!(limit_len("xx", "xyyyx", 4), "xyyx");
+        assert_eq!(limit_len("abc", "vwxyz", 4), "vwxy", "all of it replaced");
     }
 
     #[test]

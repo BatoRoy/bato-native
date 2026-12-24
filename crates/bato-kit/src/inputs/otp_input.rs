@@ -194,6 +194,11 @@ impl<'a, M: Clone + 'a> Widget<M, iced::Theme, iced::Renderer> for Otp<'a, M> {
                 if paste {
                     let text = clipboard.read(Kind::Standard).unwrap_or_default();
                     let code = pasted(&text, self.numeric, self.length);
+                    if code.is_empty() {
+                        // Nothing to paste: what was typed stays.
+                        shell.capture_event();
+                        return;
+                    }
                     let n = code.chars().count();
                     shell.publish((self.on_change)(code));
                     focus_nth(
@@ -330,6 +335,28 @@ mod tests {
     fn paste_keeps_digits() {
         assert_eq!(pasted(" 12-34 56 78 ", true, 6), "123456");
         assert_eq!(pasted("ab12", false, 6), "ab12");
+    }
+
+    /// Ctrl+V with an image, nothing or no digit on the clipboard.
+    #[test]
+    fn a_paste_without_a_code_keeps_what_was_typed() {
+        use crate::testkit::{Bench, cx};
+        use iced::keyboard::Modifiers;
+        let mut o = Bench::new(crate::focus::focus_root(otp_input(&cx(), "123", |s| s)));
+        o.tab_to(0);
+        for clip in [None, Some(""), Some("  "), Some("no code")] {
+            o.clip.0 = clip.map(str::to_string);
+            assert_eq!(
+                o.strike(Key::Character("v".into()), Modifiers::CTRL),
+                Vec::<String>::new(),
+                "{clip:?}"
+            );
+        }
+        o.clip.0 = Some("98 76 54".into());
+        assert_eq!(
+            o.strike(Key::Character("v".into()), Modifiers::CTRL),
+            vec!["987654".to_string()]
+        );
     }
 
     #[test]

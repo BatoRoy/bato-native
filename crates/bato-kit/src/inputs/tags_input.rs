@@ -33,7 +33,13 @@ use crate::surface::{BoxStyle, Status, surface};
 /// React's `add`: split on `,` / newline, trim, drop empties, skip
 /// duplicates when `unique`, stop at `max`.
 pub fn add_tags(tags: &[String], raw: &str, unique: bool, max: Option<usize>) -> Vec<String> {
+    add_some(tags, raw, unique, max).0
+}
+
+/// [`add_tags`], and what no longer fitted (`a, b`).
+fn add_some(tags: &[String], raw: &str, unique: bool, max: Option<usize>) -> (Vec<String>, String) {
     let mut next = tags.to_vec();
+    let mut left: Vec<&str> = Vec::new();
     for part in raw
         .split([',', '\n'])
         .map(str::trim)
@@ -43,11 +49,12 @@ pub fn add_tags(tags: &[String], raw: &str, unique: bool, max: Option<usize>) ->
             continue;
         }
         if max.is_some_and(|m| next.len() >= m) {
-            break;
+            left.push(part);
+            continue;
         }
         next.push(part.to_string());
     }
-    next
+    (next, left.join(", "))
 }
 
 /// What the field reports.
@@ -87,16 +94,14 @@ impl TagsEdit {
             TagsEvent::Draft(s) => {
                 if s.contains([',', '\n']) {
                     // `,` typed (React adds the draft) or a multi-part paste.
-                    *tags = add_tags(tags, &s, self.unique, self.max);
-                    self.draft.clear();
+                    (*tags, self.draft) = add_some(tags, &s, self.unique, self.max);
                 } else {
                     self.draft = s;
                 }
             }
             TagsEvent::Commit => {
                 if !self.draft.trim().is_empty() {
-                    *tags = add_tags(tags, &self.draft, self.unique, self.max);
-                    self.draft.clear();
+                    (*tags, self.draft) = add_some(tags, &self.draft, self.unique, self.max);
                 }
             }
             TagsEvent::Remove(i) => {
@@ -509,6 +514,28 @@ mod tests {
         assert_eq!(tags.len(), 2, "only with an empty draft");
         e.update(TagsEvent::Remove(0), &mut tags);
         assert_eq!(tags, s(&["vue"]));
+    }
+
+    /// A full field: what does not fit stays in the draft.
+    #[test]
+    fn a_full_field_keeps_the_draft() {
+        let mut tags = s(&["a", "b"]);
+        let mut e = TagsEdit {
+            max: Some(3),
+            ..TagsEdit::default()
+        };
+        e.update(TagsEvent::Draft("c, d\ne".into()), &mut tags);
+        assert_eq!(tags, s(&["a", "b", "c"]));
+        assert_eq!(e.draft, "d, e");
+        e.update(TagsEvent::Commit, &mut tags);
+        assert_eq!((tags.len(), e.draft.as_str()), (3, "d, e"));
+        e.update(TagsEvent::Remove(0), &mut tags);
+        e.update(TagsEvent::Commit, &mut tags);
+        assert_eq!(tags, s(&["b", "c", "d"]));
+        assert_eq!(e.draft, "e");
+        // A name that is there already is not kept waiting.
+        e.update(TagsEvent::Draft("b,".into()), &mut tags);
+        assert_eq!((tags.len(), e.draft.as_str()), (3, ""));
     }
 
     #[test]

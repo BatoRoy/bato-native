@@ -580,7 +580,7 @@ fn with_hints(spans: Vec<(String, usize)>, hints: &[usize]) -> Vec<(String, usiz
             let mut last = 0;
             for &h in hints.iter().filter(|h| **h > s0 && **h < s1) {
                 let at = h - s0;
-                if t.is_char_boundary(at) {
+                if at > last && t.is_char_boundary(at) {
                     out.push_str(&t[last..at]);
                     out.push('\u{200B}');
                     last = at;

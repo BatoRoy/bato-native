@@ -550,6 +550,7 @@ impl<'a, M: Clone + 'a> Widget<M, iced::Theme, iced::Renderer> for Keys<'a, M> {
         if let Event::Keyboard(keyboard::Event::KeyPressed {
             key: keyboard::Key::Named(named),
             modifiers,
+            repeat,
             ..
         }) = event
             && crate::hotkeys::typing()
@@ -564,7 +565,10 @@ impl<'a, M: Clone + 'a> Widget<M, iced::Theme, iced::Renderer> for Keys<'a, M> {
                 _ => None,
             };
             if let Some(m) = msg {
-                shell.publish(m.clone());
+                // An Enter still down from opening the palette runs nothing.
+                if !(*repeat && *named == Named::Enter) {
+                    shell.publish(m.clone());
+                }
                 shell.capture_event();
                 return;
             }

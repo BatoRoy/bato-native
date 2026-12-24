@@ -1578,12 +1578,8 @@ fn edit<E: ct::Edit<'static>>(
             let fix = |p: ct::Cursor| {
                 let i = p.line - a.line;
                 match (old.get(i), new.get(i)) {
-                    (Some(o), Some(n)) => {
-                        let d = n.len() as isize - o.len() as isize;
-                        cur(
-                            p.line,
-                            ((p.index as isize + d).max(0) as usize).min(n.len()),
-                        )
+                    (Some(o), Some(n)) if o != n => {
+                        cur(p.line, text::comment_shift(o, n, open, p.index))
                     }
                     _ => p,
                 }
@@ -1613,8 +1609,8 @@ fn edit<E: ct::Edit<'static>>(
             e.delete_range(from, to);
             let line = from.line.min(line_count(e) - 1) + usize::from(from.index > 0);
             let line = line.min(line_count(e) - 1);
-            let len = line_of(e, line).len();
-            set(e, cur(line, c.index.min(len)));
+            let index = text::floor_boundary(&line_of(e, line), c.index);
+            set(e, cur(line, index));
         }
         Cmd::MoveLine(up) | Cmd::CopyLine(up) => {
             let (a, b) = sel.unwrap_or((c, c));

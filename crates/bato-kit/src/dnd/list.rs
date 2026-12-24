@@ -416,6 +416,14 @@ impl<'a, K: Clone + PartialEq + 'static, M: 'a> Widget<M, iced::Theme, iced::Ren
         let state = state.downcast_mut::<State<K>>();
         let focusable = self.ring.is_some();
 
+        if state.session.lost_release(event) {
+            let from = state.from();
+            let s = state.session.cancel();
+            if s != Signal::Nothing {
+                self.ended(state, from, s, shell);
+            }
+        }
+
         // ── Focus (each item is a Tab stop) ─────────────────────────────
         if focusable {
             let mut changed = false;
@@ -994,5 +1002,22 @@ mod tests {
         send(&r, &mut tree, &mut el, press(), Some(away));
         send(&r, &mut tree, &mut el, moved(a), Some(a));
         assert_eq!(send(&r, &mut tree, &mut el, release(), Some(a)), vec![]);
+    }
+
+    /// The release went to a dialog: the next press is a new one, and the
+    /// item stays where it was.
+    #[test]
+    fn a_press_after_a_lost_release_drops_nothing() {
+        let r = renderer();
+        let mut el = tabs();
+        let mut tree = Tree::new(&el);
+        let a = Point::new(50.0, 15.0);
+        let c = Point::new(160.0, 15.0);
+        send(&r, &mut tree, &mut el, press(), Some(a));
+        send(&r, &mut tree, &mut el, moved(c), Some(c));
+        send(&r, &mut tree, &mut el, press(), Some(c));
+        // A click on whatever is under it, no drop.
+        let out = send(&r, &mut tree, &mut el, release(), Some(c));
+        assert!(matches!(out[..], [Msg::Select(_)]), "{out:?}");
     }
 }

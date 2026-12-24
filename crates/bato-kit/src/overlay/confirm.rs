@@ -4,13 +4,15 @@
 //! (`text-sm text-app-subtext leading-relaxed`) and a right-aligned
 //! Cancel (secondary) / Confirm (primary, or danger) row 24 px below it.
 //! It is a level of the overlay stack, so Esc closes it when it is on top,
-//! a press on its scrim closes it, Tab is trapped in it, its first control
-//! takes focus and focus goes back to the opener when it closes.
+//! a press on its scrim closes it, Tab is trapped in it and focus goes back
+//! to the opener when it closes.
 //!
-//! **Enter confirms**, wherever focus is (React's window `keydown`
-//! listener): the dialog takes the key before the focused button, so Enter
-//! on a focused Cancel confirms, as in Electron (the listener runs before
-//! the button's click).
+//! **Enter presses the focused button.** The dialog opens on Confirm, or on
+//! Cancel when it destroys something ([`ConfirmDialog::danger`]); with
+//! nothing focused Enter gives that same answer. An Enter still held down
+//! from opening the dialog answers nothing. (React confirmed on every Enter,
+//! even on a focused Cancel.) For a danger that can be taken back, an app
+//! can open it on Confirm: `.into_level().initial_focus(confirm::YES)`.
 //!
 //! ```ignore
 //! if self.confirm {
@@ -34,6 +36,7 @@ use iced::{Event, Length, Rectangle, Size, Vector, mouse};
 use crate::El;
 use crate::button::button;
 use crate::ctx::Ctx;
+use crate::focus::{Collect, plain};
 use crate::label::label;
 use crate::modal::{Kind, Modal, level, modal_panel};
 use crate::style::c;
@@ -102,17 +105,29 @@ impl<M: Clone> ConfirmDialog<M> {
         let mut confirm = button(&on)
             .label(self.confirm_label)
             .loading(self.loading)
+            .id(YES)
             .on_press(self.on_confirm.clone());
         if self.danger {
             confirm = confirm.danger();
         }
+        // What Enter does until the focus is moved.
+        let (first, answer) = if self.danger {
+            (NO, &self.on_close)
+        } else {
+            (YES, &self.on_confirm)
+        };
+        let answer = (!self.loading).then(|| answer.clone());
         let body = column![
-            label(self.message, 14.0, 22.75).color(c(p.subtext)).wrap(),
+            label(self.message, 14.0, 22.75)
+                .color(c(p.subtext))
+                .wrap()
+                .break_anywhere(),
             row![
                 Space::new().width(Length::Fill),
                 button(&on)
                     .secondary()
                     .label(self.cancel_label)
+                    .id(NO)
                     .on_press(self.on_close.clone()),
                 confirm,
             ]
@@ -129,23 +144,31 @@ impl<M: Clone> ConfirmDialog<M> {
         );
         level(
             Kind::Center,
-            EnterConfirms {
+            EnterAnswers {
                 content: panel,
-                on_confirm: self.on_confirm,
+                answer,
             },
             self.on_close,
         )
         .max_width(384.0)
+        .initial_focus(first)
     }
 }
 
-/// Enter anywhere confirms (the window `keydown` listener).
-struct EnterConfirms<'a, M> {
+/// The ids of the Cancel and the Confirm button (one dialog is on top at a
+/// time), for [`Modal::initial_focus`].
+pub const NO: &str = "bato-confirm-no";
+pub const YES: &str = "bato-confirm-yes";
+
+/// Enter is the focused button's; with none it gives `answer`. It never
+/// reaches the page.
+struct EnterAnswers<'a, M> {
     content: El<'a, M>,
-    on_confirm: M,
+    /// `None` while the confirmed action runs.
+    answer: Option<M>,
 }
 
-impl<'a, M: Clone + 'a> Widget<M, iced::Theme, iced::Renderer> for EnterConfirms<'a, M> {
+impl<'a, M: Clone + 'a> Widget<M, iced::Theme, iced::Renderer> for EnterAnswers<'a, M> {
     crate::overlay::palette::delegate!();
     fn update(
         &mut self,
@@ -158,10 +181,26 @@ impl<'a, M: Clone + 'a> Widget<M, iced::Theme, iced::Renderer> for EnterConfirms
         shell: &mut Shell<'_, M>,
         viewport: &Rectangle,
     ) {
-        if is_enter(event) {
-            shell.publish(self.on_confirm.clone());
-            shell.capture_event();
-            return;
+        let mut enter = false;
+        if let Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(Named::Enter),
+            modifiers,
+            repeat,
+            ..
+        }) = event
+        {
+            enter = true;
+            let mut all = Collect::default();
+            self.content
+                .as_widget_mut()
+                .operate(&mut tree.children[0], layout, renderer, &mut all);
+            if !all.entries.iter().any(|e| e.focused)
+                && !repeat
+                && plain(*modifiers)
+                && let Some(m) = &self.answer
+            {
+                shell.publish(m.clone());
+            }
         }
         self.content.as_widget_mut().update(
             &mut tree.children[0],
@@ -173,50 +212,141 @@ impl<'a, M: Clone + 'a> Widget<M, iced::Theme, iced::Renderer> for EnterConfirms
             shell,
             viewport,
         );
+        if enter {
+            shell.capture_event();
+        }
     }
 }
 
-impl<'a, M: Clone + 'a> From<EnterConfirms<'a, M>> for El<'a, M> {
-    fn from(w: EnterConfirms<'a, M>) -> Self {
+impl<'a, M: Clone + 'a> From<EnterAnswers<'a, M>> for El<'a, M> {
+    fn from(w: EnterAnswers<'a, M>) -> Self {
         El::new(w)
     }
-}
-
-/// `e.key === 'Enter'` on a key press (numpad Enter included).
-fn is_enter(event: &Event) -> bool {
-    matches!(
-        event,
-        Event::Keyboard(keyboard::Event::KeyPressed {
-            key: keyboard::Key::Named(Named::Enter),
-            ..
-        })
-    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::overlay::script::key_events;
-    use iced::keyboard::{Key, Modifiers};
+    use crate::focus::{focus_root, focus_scope};
+    use crate::testkit::{Bench, cx};
+    use iced::Point;
+    use iced::keyboard::Modifiers;
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Msg {
+        Yes,
+        No,
+    }
+
+    fn ask(danger: bool) -> ConfirmDialog<Msg> {
+        confirm_dialog(&cx(), "Delete item?", "Gone for good.", Msg::Yes, Msg::No).danger(danger)
+    }
+
+    /// The dialog as the frame shows it.
+    fn open(d: ConfirmDialog<Msg>) -> Bench<'static, Msg> {
+        let l = d.into_level();
+        let (initial, _) = l.focus_init();
+        let el: El<'static, Msg> = l
+            .animate(false)
+            .wrap_panel(move |p| focus_scope(p).initial_maybe(initial).into())
+            .into();
+        Bench::new(focus_root(el))
+    }
+
+    /// Enter, which the page under the dialog must never get.
+    fn enter(d: &mut Bench<'_, Msg>, modifiers: Modifiers) -> Vec<Msg> {
+        let out = d.key(Named::Enter, modifiers);
+        assert!(d.captured, "Enter reached the page");
+        out
+    }
+
+    /// A click on the message: nothing has the focus any more.
+    fn blur(d: &mut Bench<'_, Msg>) {
+        assert_eq!(d.click(Point::new(300.0, 300.0)), vec![]);
+        assert_eq!(d.focused(), None);
+    }
+
+    // The controls in Tab order.
+    const CLOSE: usize = 0;
+    const CANCEL: usize = 1;
+    const CONFIRM: usize = 2;
+    const PLAIN: Modifiers = Modifiers::empty();
 
     #[test]
-    fn enter_press_confirms_release_and_other_keys_do_not() {
-        let [press, release] = key_events(Key::Named(Named::Enter), Modifiers::default());
-        assert!(is_enter(&press));
-        assert!(!is_enter(&release));
-        let [esc, _] = key_events(Key::Named(Named::Escape), Modifiers::default());
-        assert!(!is_enter(&esc));
-        let [shift_enter, _] = key_events(Key::Named(Named::Enter), Modifiers::SHIFT);
-        assert!(is_enter(&shift_enter), "React checks e.key only");
+    fn enter_presses_the_focused_button() {
+        for danger in [false, true] {
+            for (at, answer) in [(CLOSE, Msg::No), (CANCEL, Msg::No), (CONFIRM, Msg::Yes)] {
+                let mut d = open(ask(danger));
+                d.tab_to(at);
+                assert_eq!(
+                    enter(&mut d, PLAIN),
+                    vec![answer],
+                    "danger {danger}, control {at}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn enter_with_nothing_focused_never_destroys() {
+        let mut d = open(ask(true));
+        blur(&mut d);
+        assert_eq!(enter(&mut d, PLAIN), vec![Msg::No]);
+        let mut d = open(ask(false));
+        blur(&mut d);
+        assert_eq!(enter(&mut d, PLAIN), vec![Msg::Yes]);
+    }
+
+    /// The same answers before anything was touched.
+    #[test]
+    fn it_opens_on_the_button_enter_would_press() {
+        let mut d = open(ask(true));
+        assert_eq!(d.focused(), Some(CANCEL));
+        assert_eq!(enter(&mut d, PLAIN), vec![Msg::No]);
+        let mut d = open(ask(false));
+        assert_eq!(d.focused(), Some(CONFIRM));
+        assert_eq!(enter(&mut d, PLAIN), vec![Msg::Yes]);
+    }
+
+    /// The Enter that opened the dialog, still held down, answers nothing.
+    #[test]
+    fn a_held_enter_answers_nothing() {
+        for danger in [false, true] {
+            let mut d = open(ask(danger));
+            for at in [CLOSE, CANCEL, CONFIRM] {
+                d.tab_to(at);
+                assert_eq!(d.held(Named::Enter), vec![]);
+                assert!(d.captured);
+            }
+            blur(&mut d);
+            assert_eq!(d.held(Named::Enter), vec![]);
+            assert!(d.captured);
+        }
+    }
+
+    #[test]
+    fn enter_does_not_confirm_again_while_it_works() {
+        for danger in [false, true] {
+            let mut d = open(ask(danger).loading(true));
+            blur(&mut d);
+            assert_eq!(enter(&mut d, PLAIN), vec![]);
+            d.tab_to(CANCEL);
+            assert_eq!(enter(&mut d, PLAIN), vec![Msg::No]);
+        }
+    }
+
+    #[test]
+    fn escape_cancels_and_modifiers_change_no_answer() {
+        let mut d = open(ask(true));
+        assert_eq!(d.key(Named::Escape, PLAIN), vec![Msg::No]);
+        d.tab_to(CANCEL);
+        assert_eq!(enter(&mut d, Modifiers::CTRL), vec![]);
+        assert_eq!(enter(&mut d, Modifiers::SHIFT), vec![Msg::No]);
     }
 
     #[test]
     fn defaults_match_react() {
-        let cx = Ctx::from_palette(bato_theme::palette(
-            bato_theme::ThemeId::Dark,
-            bato_theme::Rgb::new(0x8b, 0x5c, 0xf6),
-        ));
-        let d = confirm_dialog(&cx, "Delete item?", "This cannot be undone.", 1, 0);
+        let d = ask(false);
         assert_eq!(
             (d.confirm_label.as_str(), d.cancel_label.as_str()),
             ("Confirm", "Cancel")
