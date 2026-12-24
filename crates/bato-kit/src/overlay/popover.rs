@@ -516,6 +516,7 @@ impl<'a, M: 'a> Keys<'a, M> {
         let Event::Keyboard(keyboard::Event::KeyPressed {
             key: keyboard::Key::Named(named),
             modifiers,
+            repeat,
             ..
         }) = event
         else {
@@ -535,7 +536,10 @@ impl<'a, M: 'a> Keys<'a, M> {
             &mut op,
         );
         if op.0.is_some() {
-            shell.publish(m);
+            // An Enter still down from opening the list picks nothing.
+            if !(*repeat && *named == Named::Enter) {
+                shell.publish(m);
+            }
             shell.capture_event();
         }
     }

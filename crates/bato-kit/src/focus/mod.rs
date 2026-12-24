@@ -452,7 +452,9 @@ impl FocusState {
 
     /// Chromium's button keys: Enter clicks on press, Space on release (the
     /// press is consumed so the page doesn't scroll). Returns `true` when the
-    /// widget should activate; captures the keys it uses.
+    /// widget should activate; captures the keys it uses. Unlike Chromium, an
+    /// Enter that is held down clicks once: its repeats would press whatever
+    /// the first click opened.
     pub fn activation<M>(
         &mut self,
         event: &Event,
@@ -478,10 +480,11 @@ impl FocusState {
             Event::Keyboard(keyboard::Event::KeyPressed {
                 key: Key::Named(Named::Enter),
                 modifiers,
+                repeat,
                 ..
             }) if plain(*modifiers) => {
                 shell.capture_event();
-                true
+                !repeat
             }
             Event::Keyboard(keyboard::Event::KeyPressed {
                 key: Key::Named(Named::Space),
