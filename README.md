@@ -44,17 +44,17 @@ fails if they disagree:
 
 ```toml
 [dependencies]
-bato-kit   = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.3" }
-bato-shell = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.3" }
-gallery    = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.3", optional = true }  # Examples + Scroll lab (`examples` feature)
+bato-kit   = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.4" }
+bato-shell = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.4" }
+gallery    = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.4", optional = true }  # Examples + Scroll lab (`examples` feature)
 
 [patch.crates-io]
-winit       = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.3" }
-cosmic-text = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.3" }
-cryoglyph   = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.3" }
-iced_wgpu   = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.3" }
-iced_winit  = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.3" }
-smithay-clipboard = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.3" }
+winit       = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.4" }
+cosmic-text = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.4" }
+cryoglyph   = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.4" }
+iced_wgpu   = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.4" }
+iced_winit  = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.4" }
+smithay-clipboard = { git = "https://github.com/BatoRoy/bato-native", tag = "v1.4.4" }
 ```
 
 Working on the kit and an app together, without tagging: in the app, a git-ignored
