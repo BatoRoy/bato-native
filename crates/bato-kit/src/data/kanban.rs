@@ -560,6 +560,11 @@ impl<'a, M: Clone + 'a> Widget<M, iced::Theme, iced::Renderer> for Board<'a, M> 
         };
         let captured = shell.is_event_captured();
         let nh = self.headers.len();
+        let lost = tree
+            .state
+            .downcast_ref::<State>()
+            .session
+            .lost_release(event);
 
         // ── Press ───────────────────────────────────────────────────────
         let press = match event {
@@ -600,6 +605,7 @@ impl<'a, M: Clone + 'a> Widget<M, iced::Theme, iced::Renderer> for Board<'a, M> 
         let before = state.session.dragging().cloned();
         let mut signal = Signal::Nothing;
         match event {
+            _ if lost => signal = state.session.cancel(),
             Event::Mouse(mouse::Event::CursorMoved { position }) => {
                 signal = state.session.moved(Pointer::Mouse, *position);
             }
@@ -629,7 +635,8 @@ impl<'a, M: Clone + 'a> Widget<M, iced::Theme, iced::Renderer> for Board<'a, M> 
                 signal = state.session.cancel();
                 shell.capture_event();
             }
-            Event::Window(window::Event::Resized(_)) => {
+            // The window lost the focus mid-drag: the release may never come.
+            Event::Window(window::Event::Resized(_) | window::Event::Unfocused) => {
                 signal = state.session.cancel();
             }
             _ => {}
@@ -982,6 +989,59 @@ mod tests {
             ),
             KanbanColumn::new("done", "Done", vec![KanbanCard::new("c4", "Setup repo")]),
         ]
+    }
+
+    /// The widget alone (the board without its scroller), applying what it
+    /// reports.
+    fn play(events: &[iced::Event], at: &[Point]) -> Vec<Vec<KanbanColumn>> {
+        let el = |cols: &[KanbanColumn]| {
+            El::from(kanban_board(&crate::testkit::cx(), cols).on_change(|n| n))
+        };
+        let mut cols = board();
+        let mut b = crate::testkit::Bench::new(el(&cols));
+        let mut out = Vec::new();
+        for (e, p) in events.iter().zip(at) {
+            for n in b.send(e.clone(), Some(*p)) {
+                cols = n.clone();
+                out.push(n);
+            }
+            b.view(el(&cols));
+        }
+        out
+    }
+
+    /// A drag whose release never came (a dialog took it, or the window lost
+    /// the pointer): moving on or clicking somewhere must not drop the card.
+    #[test]
+    fn a_drag_that_lost_its_release_drops_nothing() {
+        let press = iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+        let release = iced::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+        let to = |p: Point| iced::Event::Mouse(mouse::Event::CursorMoved { position: p });
+        let c1 = Point::new(60.0, 70.0);
+        let below = Point::new(60.0, 125.0);
+        // The whole drag reorders…
+        let whole = play(
+            &[press.clone(), to(below), release.clone()],
+            &[c1, below, below],
+        );
+        assert_eq!(whole.last().map(|n| n[0].cards[1].id.as_str()), Some("c1"));
+        // …one without its release does not, whatever comes next.
+        let lost = play(
+            &[press.clone(), to(below), press, release.clone()],
+            &[c1, below, below, below],
+        );
+        assert!(lost.is_empty(), "{lost:?}");
+        let c1_down = iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+        let away = play(
+            &[
+                c1_down,
+                to(below),
+                iced::Event::Window(window::Event::Unfocused),
+                release,
+            ],
+            &[c1, below, below, below],
+        );
+        assert!(away.is_empty(), "{away:?}");
     }
 
     #[test]

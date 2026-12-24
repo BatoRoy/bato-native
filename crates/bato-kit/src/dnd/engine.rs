@@ -209,6 +209,16 @@ impl<K: Clone + PartialEq> Session<K> {
         }
     }
 
+    /// Whether `event` shows that the release of this drag went elsewhere (to
+    /// a dialog that opened meanwhile, say): the mouse is pressed again.
+    /// Cancel then, or that click would drop the item.
+    pub fn lost_release(&self, event: &Event) -> bool {
+        matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+        ) && self.pressed().is_some_and(|g| g.pointer == Pointer::Mouse)
+    }
+
     /// Esc, a lost finger, a resized window: drop nothing.
     pub fn cancel(&mut self) -> Signal {
         let was = matches!(self.phase, Phase::Dragging(_));
